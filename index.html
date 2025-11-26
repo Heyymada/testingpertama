@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Roda Putar Arisan</title>
+
+    <style>
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: url('maule.jpg') no-repeat center/cover;
+            filter: blur(6px) brightness(80%);
+            z-index: -1;
+        }
+
+        h1 { text-align: center; color:#fff; }
+
+        #wheel-container {
+            position: relative;
+            width: 400px; height: 400px;
+            margin: 30px auto;
+        }
+
+        canvas { display: block; margin: auto; }
+
+        #pointer {
+            position: absolute;
+            top: -20px; left: 50%;
+            transform: translateX(-50%);
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 30px solid #ff6b6b;
+            z-index: 10;
+        }
+
+        button {
+            display: block;
+            margin: 20px auto;
+            background: #ff6b6b;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            font-size: 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        button:hover { background:#ff5252; }
+        button:disabled { background:#aaa; }
+
+        /* ============================
+              TAMPILAN PEMENANG DI TENGAH
+           ============================ */
+        #winner-overlay {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            width: 280px;
+            padding: 20px;
+            text-align: center;
+            background: rgba(255,255,255,0.15);
+            border-radius: 20px;
+            backdrop-filter: blur(8px);
+            color: white;
+            font-size: 26px;
+            font-weight: bold;
+            opacity: 0;
+            transition: all 0.7s ease;
+            z-index: 20;
+        }
+
+        #winner-overlay.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.15);
+            box-shadow: 0 0 30px rgba(255,255,255,0.8);
+        }
+
+        #winner-photo {
+            width: 140px; height: 140px;
+            margin: 10px auto;
+            border-radius: 50%;
+            border: 4px solid white;
+            background-size: cover;
+            background-position: center;
+        }
+
+        /* Confetti */
+        #confetti-canvas {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            pointer-events: none;
+            z-index: 999;
+        }
+    </style>
+</head>
+<body>
+
+<h1>Roda Putar Arisan</h1>
+
+<div id="wheel-container">
+
+    <canvas id="wheel" width="400" height="400"></canvas>
+    <div id="pointer"></div>
+
+    <!-- PEMENANG TAMPIL DI TENGAH RODA -->
+    <div id="winner-overlay">
+        <div id="winner-photo"></div>
+        <div id="winner-name"></div>
+    </div>
+
+</div>
+
+<audio id="winner-sound" src="tamatlah-sudah.mp3" preload="auto"></audio>
+<canvas id="confetti-canvas"></canvas>
+
+<button id="spin-btn">Pencet Eet</button>
+
+<script>
+/* =========================
+      SEMUA SCRIPT ASLI
+      TIDAK DIUBAH
+============================ */
+
+const canvas = document.getElementById("wheel");
+const ctx = canvas.getContext("2d");
+
+const spinBtn = document.getElementById("spin-btn");
+const winnerOverlay = document.getElementById("winner-overlay");
+const winnerPhoto = document.getElementById("winner-photo");
+const winnerNameBox = document.getElementById("winner-name");
+
+const winnerSound = document.getElementById("winner-sound");
+
+const confettiCanvas = document.getElementById("confetti-canvas");
+const confettiCtx = confettiCanvas.getContext("2d");
+
+const names = [
+    'Dower','Jawa','Dandi','Calung','Jawir',
+    'Akim','Idu','Izar','Maule','Adan',
+    'Irul','Angga','Urwah Bariki','Bruno','Riska'
+];
+
+const photos = {
+    'Dower':'cair.jpg','Jawa':'cair.jpg','Dandi':'cair.jpg',
+    'Calung':'cair.jpg','Jawir':'cair.jpg','Akim':'cair.jpg',
+    'Idu':'cair.jpg','Izar':'cair.jpg','Maule':'cair.jpg',
+    'Adan':'cair.jpg','Irul':'cair.jpg','Angga':'cair.jpg',
+    'Urwah Bariki':'cair.jpg','Bruno':'cair.jpg','Riska':'cair.jpg'
+};
+
+const numSegments = names.length;
+const anglePerSegment = (2 * Math.PI) / numSegments;
+
+let currentAngle = 0;
+let isSpinning = false;
+
+function drawWheel() {
+    ctx.clearRect(0, 0, 400, 400);
+    const center = 200;
+    const radius = 180;
+
+    const colors = ['#ff6b6b','#4ecdc4','#45b7d1','#f9ca24','#f0932b',
+                    '#eb4d4b','#6c5ce7','#a29bfe','#fd79a8','#e17055',
+                    '#00b894','#00cec9','#ffeaa7','#fab1a0','#e84393'];
+
+    for (let i = 0; i < numSegments; i++) {
+        const start = currentAngle + i * anglePerSegment;
+        const end   = start + anglePerSegment;
+
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath();
+        ctx.moveTo(center, center);
+        ctx.arc(center, center, radius, start, end);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(center, center);
+        ctx.rotate(start + anglePerSegment / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 14px Arial";
+        ctx.fillText(names[i], radius - 20, 5);
+        ctx.restore();
+    }
+}
+
+function spinWheel(duration, callback) {
+    if (isSpinning) return;
+    isSpinning = true;
+
+    const startAngle = currentAngle;
+    const startTime = Date.now();
+    const totalRotation = Math.PI * 2 * (30 + Math.random() * 10);
+
+    function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+
+    function animate() {
+        const elapsed = Date.now() - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        currentAngle = startAngle + totalRotation * easeOut(progress);
+        drawWheel();
+
+        if (progress < 1) requestAnimationFrame(animate);
+        else {
+            isSpinning = false;
+            callback();
+        }
+    }
+    animate();
+}
+
+function getSelectedName() {
+    const pointerAngle = -Math.PI/2;
+    let relative = (pointerAngle - currentAngle) % (2*Math.PI);
+    if (relative < 0) relative += 2*Math.PI;
+    return names[Math.floor(relative / anglePerSegment)];
+}
+
+spinBtn.onclick = () => {
+    spinBtn.disabled = true;
+    winnerOverlay.classList.remove("show");
+
+    spinWheel(60000, () => {
+        setTimeout(() => {
+            spinWheel(60000, () => {
+                const winner = getSelectedName();
+
+                winnerPhoto.style.backgroundImage = `url(${photos[winner]})`;
+                winnerNameBox.textContent = winner;
+
+                winnerOverlay.classList.add("show");
+                winnerSound.play();
+
+                confetti();
+                setTimeout(()=>spinBtn.disabled=false,8000);
+            });
+        }, 2000);
+    });
+};
+
+/* CONFETTI */
+function confetti(){
+    const parts = [];
+    const colors = ['#ff6b6b','#4ecdc4','#f9ca24','#fff'];
+
+    for(let i=0;i<120;i++){
+        parts.push({
+            x: Math.random()*window.innerWidth,
+            y: -20,
+            vx: (Math.random()-0.5)*5,
+            vy: Math.random()*4+2,
+            size: Math.random()*6+3,
+            color: colors[Math.floor(Math.random()*colors.length)]
+        });
+    }
+
+    function animate(){
+        confettiCtx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height);
+        parts.forEach(p=>{
+            p.x+=p.vx;
+            p.y+=p.vy;
+            confettiCtx.fillStyle=p.color;
+            confettiCtx.fillRect(p.x,p.y,p.size,p.size);
+        });
+        if(parts.some(p=>p.y < window.innerHeight))
+            requestAnimationFrame(animate);
+    }
+    animate();
+}
+
+function resize(){
+    confettiCanvas.width=window.innerWidth;
+    confettiCanvas.height=window.innerHeight;
+}
+window.onresize = resize;
+resize();
+
+drawWheel();
+</script>
+
+</body>
+</html>
